@@ -6,6 +6,8 @@ const file = fs
   .toLowerCase()
   .trim();
 
+const updatedFile = [];
+
 async function getDeezerID(url, entry) {
   console.log("trying URL: " + url);
   try {
@@ -26,6 +28,7 @@ async function getDeezerID(url, entry) {
 
     return data.data[0].id;
   } catch (error) {
+    updatedFile.push(entry);
     if (error.message === "Quota limit exceeded") {
       console.log("quota reached. retrying in 6secs...");
       await new Promise((resolve) => setTimeout(resolve, 6000));
@@ -38,7 +41,6 @@ async function getDeezerID(url, entry) {
 }
 
 const lines = file.split("\n").map((line) => line.trim());
-const updatedFile = [];
 // console.log(lines);
 
 async function main() {
