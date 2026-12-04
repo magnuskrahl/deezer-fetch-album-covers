@@ -30,3 +30,5 @@ til sidst stopper filen med at læse når denne del af SQL filen er læst:
 ```
 
 i dette repo findes en `sampleSQL.sql` fil som `fetchAlbumCovers.js` tager fra.
+
+også inkluderet er en `buildSQL.js` fil som baseret på `albumrepositoryupdated.txt` (igen, husk at kør `searchDeezerIDs.js`) laver insert statements for albums i en `buildSQL.sql` fil, imellem markers start (`---buildSQLstart`) og slut (`---buildSQLend`)
