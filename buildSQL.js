@@ -30,7 +30,7 @@ function getIDInserts(start = "~{", end = "}~") {
 const IDs = getIDInserts();
 console.log(IDs);
 
-const insertSQL = ["INSERT INTO album(id, title, artist, genre)"];
+const insertSQL = ["INSERT INTO album(id, title, artist, genre, cover)"];
 async function buildAlbumData(id) {
   const url = "https://api.deezer.com/album/" + id;
   console.log(url);
@@ -49,7 +49,8 @@ async function buildAlbumData(id) {
     const title = `"${album.title}"`;
     const artist = `"${album.artist.name}"`;
     const genre = `"${album.genres.data[0].name ?? `Unspecified`}"`;
-    const entry = `${id}, ${title}, ${artist}, ${genre}`;
+    const cover = `"resources/covers/${id}.jpg"`;
+    const entry = `${id}, ${title}, ${artist}, ${genre}, ${cover}`;
 
     const leftBracket = insertSQL.length > 1 ? "(" : "VALUES (";
     const rightBracket = insertSQL.length === IDs.length ? ");" : "),";
