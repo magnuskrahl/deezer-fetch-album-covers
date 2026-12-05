@@ -8,6 +8,9 @@ const file = fs
 
 const updatedFile = [];
 
+// printes i dataJSON som albums:
+const toDataJSON = [];
+
 async function getDeezerID(url, entry) {
   console.log("trying URL: " + url);
   try {
@@ -61,8 +64,11 @@ async function main() {
           console.log(`got ID "${gottenID}" for entry "${entry}"`);
           const updatedEntry = entry + ` ~{${gottenID}}~`;
           console.log("updated entry: " + updatedEntry);
-          updatedFile.push(updatedEntry);
           //erstat nuværende linje med updatedEntry
+          updatedFile.push(updatedEntry);
+
+          //print til data objekt
+          toDataJSON.push(gottenID);
         }
       } else {
         console.log(`"${entry}" mangler kunstnernavn eller albumnavn!`);
@@ -79,5 +85,11 @@ async function main() {
   const outPath = path.join(__dirname, "albumrepositoryupdated.txt");
   fs.writeFileSync(outPath, updatedFile.join("\n"), "utf8");
   console.log(`opdateret fil skrevet til ${outPath}`);
+
+  const dataPath = path.join(__dirname, "data.json");
+  const data = JSON.parse(fs.readFileSync(dataPath, "utf8"));
+  data.albums = toDataJSON;
+  fs.writeFileSync(dataPath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+  console.log(`albums skrevet til ${dataPath}`);
 }
 main();
