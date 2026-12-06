@@ -17,6 +17,7 @@ const albumIDs = [...dataJSON.albums, ...hardcodedIDs] || [];
 
 // output fil - kopier inserts herfra ind i Database.sql i eksamens-repo
 const output = path.join(__dirname, "SQLinserts.sql");
+const imageDataOutput = path.join(__dirname, "imageData.json");
 
 // arrays som opbevarer data
 const albumsData = [];
@@ -27,7 +28,37 @@ const tracksData = [];
 const tracksArtistsData = [];
 const tracksFeaturesData = [];
 
-const artistIDs = new Set();
+// id increments så auto generated ID's ikke går overens med sample data
+let albumIncr = 0;
+let artistIncr = 0;
+let trackIncr = 0;
+
+const artistIDMap = new Map();
+const albumIDMap = new Map();
+const deezerGenreIDs = new Map([
+  [0, 1],
+  [132, 2],
+  [116, 3],
+  [152, 4],
+  [113, 5],
+  [165, 6],
+  [85, 7],
+  [106, 8],
+  [466, 9],
+  [144, 10],
+  [129, 11],
+  [98, 12],
+  [173, 13],
+  [464, 14],
+  [169, 15],
+  [2, 16],
+  [16, 17],
+  [153, 18],
+  [75, 19],
+  [95, 20],
+  [81, 21],
+  [197, 22],
+]);
 const albumIDsProcessed = new Set();
 const trackIDsProcessed = new Set();
 
@@ -101,15 +132,29 @@ async function getAlbumTracks(id) {
 
 function addArtist(artist) {
   if (!artist || artist.id === undefined || artist.id === null) {
-    return;
+    return null;
   }
 
-  if (artistIDs.has(artist.id)) {
-    return;
+  if (artistIDMap.has(artist.id)) {
+    return artistIDMap.get(artist.id);
   }
 
-  artistIDs.add(artist.id);
-  artistsData.push([artist.id, artist.name]);
+  const artistID = ++artistIncr;
+  artistIDMap.set(artist.id, artistID);
+  artistsData.push([artistID, artist.name]);
+  return artistID;
+}
+
+function getGenreID(genre) {
+  if (!genre || genre.id === undefined || genre.id === null) {
+    return null;
+  }
+
+  const genreID = deezerGenreIDs.get(Number(genre.id));
+  if (genreID === undefined) {
+    throw new Error(`Unknown Deezer genre id: ${genre.id}`);
+  }
+  return genreID;
 }
 
 async function getAlbumData(id) {
@@ -121,7 +166,9 @@ async function getAlbumData(id) {
   try {
     const album = await getJSON(`https://api.deezer.com/album/${id}`);
     const albumTracks = await getAlbumTracks(id);
+    const albumID = albumIncr + 1;
     const tracks = [];
+    const processedTrackIDs = [];
     const tracksArtists = [];
     const tracksFeatures = [];
     const mainArtistsByID = new Map();
@@ -165,12 +212,12 @@ async function getAlbumData(id) {
         if (!artist || artist.id === undefined || artist.id === null) {
           continue;
         }
-        addArtist(artist);
-        if (mainArtistIDs.has(artist.id)) {
+        const artistID = addArtist(artist);
+        if (mainArtistIDs.has(artistID)) {
           continue;
         }
-        mainArtistIDs.add(artist.id);
-        tracksArtists.push([artist.id, trackSummary.id]);
+        mainArtistIDs.add(artistID);
+        tracksArtists.push([artistID, trackIncr + tracks.length + 1]);
       }
       for (const artistID of mainArtistIDs) {
         mainArtistsByID.set(artistID, (mainArtistsByID.get(artistID) || 0) + 1);
@@ -185,68 +232,205 @@ async function getAlbumData(id) {
         ) {
           continue;
         }
-        addArtist(contributor);
-        featureIDs.add(contributor.id);
+        featureIDs.add(addArtist(contributor));
       }
       for (const featureID of featureIDs) {
-        tracksFeatures.push([featureID, trackSummary.id]);
+        tracksFeatures.push([featureID, trackIncr + tracks.length + 1]);
         albumFeatureIDs.add(featureID);
       }
 
       addArtist(track.artist || trackSummary.artist);
       tracks.push([
-        trackSummary.id,
-        id,
+        trackIncr + tracks.length + 1,
+        albumID,
         track.title || trackSummary.title,
         track.explicit_lyrics === undefined
           ? Boolean(trackSummary.explicit_lyrics)
           : Boolean(track.explicit_lyrics),
         track.duration === undefined ? trackSummary.duration : track.duration,
       ]);
+      processedTrackIDs.push(trackSummary.id);
     }
 
-    const genre = album.genres?.data?.[0]?.id ?? 0;
-    albumsData.push([id, album.title, genre]);
+    const genre = getGenreID(album.genres?.data?.[0] ?? { id: 0 });
+    albumsData.push([albumID, album.title, genre]);
+    albumIDMap.set(id, albumID);
+    albumIncr += 1;
     addArtist(album.artist);
 
     for (const [artistID, trackCount] of mainArtistsByID) {
       if (tracks.length > 0 && trackCount >= tracks.length * 0.7) {
-        albumsArtistsData.push([artistID, id]);
+        albumsArtistsData.push([artistID, albumID]);
       }
     }
     for (const featureID of albumFeatureIDs) {
-      albumsFeaturesData.push([featureID, id]);
+      albumsFeaturesData.push([featureID, albumID]);
     }
     tracksData.push(...tracks);
     tracksArtistsData.push(...tracksArtists);
     tracksFeaturesData.push(...tracksFeatures);
-    tracks.forEach((track) => trackIDsProcessed.add(track[0]));
+    processedTrackIDs.forEach((trackID) => trackIDsProcessed.add(trackID));
+    trackIncr += tracks.length;
     albumIDsProcessed.add(id);
   } catch (error) {
     console.error(`id ${id}: ${error.message}`);
   }
 }
 
-async function main() {
+function getTableTemplate() {
+  return /*sql*/ `
+BEGIN;
+
+-- byg tabeller:
+----------------
+CREATE TABLE artists
+(
+   -- start ved ${artistIncr + 1}, da sample data allerede har ID'er fra 1 til ${artistIncr}
+    id int GENERATED BY DEFAULT AS IDENTITY (START WITH ${artistIncr + 1}) PRIMARY KEY,
+    name VARCHAR NOT NULL,
+    avatar VARCHAR
+    -- kunstner's evt. "profilbillede"; URL/lokalt link
+
+);
+
+CREATE TABLE genres
+(
+    id   bigint PRIMARY KEY,
+    name VARCHAR NOT NULL
+);
+
+CREATE TABLE albums
+(
+    -- samme id situation som artists
+    id int GENERATED BY DEFAULT AS IDENTITY (START WITH ${albumIncr + 1}) PRIMARY KEY,
+    name VARCHAR NOT NULL,
+    genre bigint references genres (id),
+    cover VARCHAR
+    -- samme situation som artists.avatar
+
+);
+
+CREATE TABLE tracks
+(
+    -- samme id situation som artists og albums; you get it now :P
+    id int GENERATED BY DEFAULT AS IDENTITY (START WITH ${trackIncr + 1}) PRIMARY KEY,
+    -- tracks skal have et album -- singles vil teknisk set være et album af 1, single status handles af backend
+    album bigint NOT NULL REFERENCES albums (id) ON DELETE CASCADE,
+    name VARCHAR NOT NULL,
+    -- slemme ord?
+    explicit boolean NOT NULL DEFAULT false,
+    -- sangens længde i sekunder
+    duration int NOT NULL
+);
+
+CREATE TABLE track_artists
+(
+    artist bigint references artists (id) on delete cascade not null,
+    -- slettes kunstneren slettes alle referencer til kunsteren på tracks
+    track bigint references tracks (id) on delete cascade not null,
+    -- slettes track, så slettes alle kunstner relations til track
+    primary key (artist, track)
+);
+
+CREATE TABLE track_features
+(
+    -- for features som ikke er hovedkunstnere
+    feature bigint references artists (id) on delete cascade not null,
+    -- slettes kunstneren slettes alle referencer til kunsteren på tracks
+    track bigint references tracks (id) on delete cascade not null,
+    -- slettes track, så slettes alle kunstner relations til track
+    primary key (feature, track)
+);
+
+
+CREATE TABLE album_artists
+(
+    artist bigint references artists (id) on delete cascade not null,
+    -- slettes kunstneren slettes alle referencer til kunsteren på albums
+    album bigint references albums (id) on delete cascade not null,
+    -- slettes album, så slettes alle kunstner relations til album
+    primary key (artist, album)
+);
+
+CREATE TABLE album_features
+(
+    -- for features som ikke er hovedkunstnere
+    feature bigint references artists (id) on delete cascade not null,
+    -- slettes kunstneren slettes alle referencer til kunsteren på albums
+    album bigint references albums (id) on delete cascade not null,
+    -- slettes album, så slettes alle kunstner relations til album
+    primary key (feature, album)
+);
+
+-- sample data (hentet fra deezer's API):
+-----------------------------------------
+INSERT INTO genres (id, name)
+VALUES
+    (1, 'All'),
+    (2, 'Pop'),
+    (3, 'Rap/Hip Hop'),
+    (4, 'Rock'),
+    (5, 'Dance'),
+    (6, 'R&B'),
+    (7, 'Alternative'),
+    (8, 'Electro'),
+    (9, 'Folk'),
+    (10, 'Reggae'),
+    (11, 'Jazz'),
+    (12, 'Classical'),
+    (13, 'Film/Video Games'),
+    (14, 'Metal'),
+    (15, 'Soul & Funk'),
+    (16, 'African Music'),
+    (17, 'Asian Music'),
+    (18, 'Blues'),
+    (19, 'Brazilian Music'),
+    (20, 'Kids'),
+    (21, 'Indian Music'),
+    (22, 'Latin Music');
+`;
+}
+
+const buildTables = async function main() {
   for (const id of albumIDs) {
     await getAlbumData(id);
   }
 
   const builtSQL = [
+    ...getTableTemplate().split("\n"),
     ...buildSQL("artists", "id, name", artistsData),
+    "--[GETAVIS]",
     ...buildSQL("albums", "id, name, genre", albumsData),
+    "--[GETCOVERS]",
     ...buildSQL("tracks", "id, album, name, explicit, duration", tracksData),
     ...buildSQL("album_artists", "artist, album", albumsArtistsData),
     ...buildSQL("album_features", "feature, album", albumsFeaturesData),
     ...buildSQL("track_artists", "artist, track", tracksArtistsData),
     ...buildSQL("track_features", "feature, track", tracksFeaturesData),
+    "COMMIT;",
   ];
 
   fs.writeFileSync(output, builtSQL.join("\n"), "utf8");
+  fs.writeFileSync(
+    imageDataOutput,
+    `${JSON.stringify(
+      {
+        albumIDs: Object.fromEntries(
+          [...albumIDMap].map(([deezerID, customID]) => [customID, deezerID]),
+        ),
+        artistIDs: Object.fromEntries(
+          [...artistIDMap].map(([deezerID, customID]) => [customID, deezerID]),
+        ),
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
   console.log(`SQLinserts.sql written with ${albumsData.length} albums.`);
-}
+};
 
-main().catch((error) => {
+buildTables().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
