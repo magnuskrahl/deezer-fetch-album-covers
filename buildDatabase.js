@@ -10,6 +10,10 @@ const hardcodedIDs = [
   15174133,
   // 15174133 er Thundercat's Drunk... searchDeezerIDs.js havde problemer med at finde den,
   // men den SKAL inkluderes :^)
+  70487632,
+  // 70487632 er the velvet underground - the velvet underground & nico 45th anniversery
+  1067321811,
+  // mietze conte's "(L)ove(I)s(F)or(E)veryone"
 ];
 
 // få albums, vi får al den nødvendige information derfra:
